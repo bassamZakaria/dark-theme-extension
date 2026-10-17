@@ -36,7 +36,12 @@ Then open `chrome://extensions`, turn on **Developer mode**, click **Load unpack
 
 - No analytics, no accounts, no remote code, and no network requests of its own.
 - Settings live only in this browser (`chrome.storage.local`).
-- **One kind of request:** when a page uses a stylesheet from another domain (a CDN, for example), Chrome won't let the extension read its rules directly. Dusk then downloads that same stylesheet file again in the background so it can recolor it. The download sends no cookies or referrer, accepts only `text/css` responses, is capped at 5 MB, and goes only to the stylesheet addresses the page itself already loads.
+- **One kind of request:** when a page uses a stylesheet from another domain (a CDN, for example), Chrome won't let the extension read its rules directly. Dusk then downloads that same stylesheet file again in the background so it can recolor it. That download is guarded so a page can't use it to snoop:
+  - It only happens for stylesheets the page itself successfully loaded.
+  - It sends no cookies or referrer and doesn't follow redirects.
+  - It accepts only `text/css`, capped at 5 MB, with no shared cache between sites.
+  - It is limited to 4 at a time and 100 per page.
+  - It never fetches from your local network (localhost, `192.168.x.x`, `*.local`, …) unless the page you're on is itself on your local network.
 
 ### Permissions
 
@@ -61,3 +66,6 @@ The e2e run needs Playwright's Chromium once: `npx playwright install chromium`.
 - Dark logos drawn as images (black-on-transparent PNG/SVG) can be hard to see on a dark page, because images are never altered.
 - `<canvas>`-drawn content (charts, maps, some editors) isn't recolored.
 - Chrome's own pages (`chrome://…`, the Web Store) can't be changed by any extension.
+- Tabs that were open before you installed or updated Dusk need a reload. The popup offers a **Reload page** button.
+- A site whose CSS puts styles in an anonymous `@layer { … }` block may cascade slightly differently.
+- A determined site can tell that a dark-mode extension is running, because the page's stylesheet functions are wrapped. No data is exposed by this.
