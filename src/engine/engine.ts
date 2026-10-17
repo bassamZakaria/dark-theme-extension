@@ -21,7 +21,7 @@ export type EngineOptions = {
 
 const FALLBACK_TIMEOUT_MS = 3000;
 const MAX_CONCURRENT_FETCHES = 4;
-const MAX_FETCHES_PER_PAGE = 100;
+const MAX_FETCHES_PER_FRAME = 100;
 const SELECTION: Rgba = { r: 59, g: 94, b: 145, a: 1 };
 const SHEET_SELECTOR = 'style,link[rel~="stylesheet" i]';
 const SHEET_ATTRIBUTES = new Set(['media', 'disabled', 'rel', 'href']);
@@ -242,11 +242,8 @@ export class DarkEngine {
   }
 
   private isLoadedSource(sheet: CSSStyleSheet): boolean {
-    let current: CSSStyleSheet | null = sheet;
-    while (current?.parentStyleSheet) current = current.parentStyleSheet;
-    const owner = current?.ownerNode;
-    if (!(owner instanceof HTMLLinkElement)) return owner instanceof HTMLStyleElement;
-    return this.options.loadedLinks.has(owner);
+    const owner = sheet.ownerNode;
+    return !sheet.parentStyleSheet && owner instanceof HTMLLinkElement && this.options.loadedLinks.has(owner);
   }
 
   private loadExternal(sheet: CSSStyleSheet): CSSStyleSheet | null {
@@ -254,7 +251,7 @@ export class DarkEngine {
     if (!href) return null;
     const entry = this.external.get(href);
     if (entry instanceof CSSStyleSheet) return entry;
-    if (entry || !this.isLoadedSource(sheet) || this.startedFetches >= MAX_FETCHES_PER_PAGE) return null;
+    if (entry || !this.isLoadedSource(sheet) || this.startedFetches >= MAX_FETCHES_PER_FRAME) return null;
     this.external.set(href, 'pending');
     this.startedFetches++;
     this.pendingFetches++;

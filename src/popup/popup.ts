@@ -52,9 +52,8 @@ const expectedStateAfterToggle = (sites: Settings['sites']): EngineState => {
 };
 
 const siteButtonLabel = (): string | null => {
-  if (!host) return null;
+  if (!host || !settings.enabled) return null;
   if (pageState === null) return 'Reload page';
-  if (!settings.enabled) return null;
   if (pageState === EngineState.Active) return 'Turn off for this site';
   if (pageState === EngineState.StandingBy) return 'Force dark theme anyway';
   if (settings.sites[host] === SiteMode.Off) return 'Turn on for this site';
@@ -79,8 +78,8 @@ const render = (): void => {
     setStatus('Chrome doesn’t let extensions change this kind of page.');
   } else {
     hostLabel.textContent = host;
-    if (pageState === null) setStatus(RELOAD_NOTICE);
-    else setStatus(settings.enabled ? STATUS_TEXT[pageState] : 'Dusk is turned off everywhere.');
+    if (!settings.enabled) setStatus('Dusk is turned off everywhere.');
+    else setStatus(pageState === null ? RELOAD_NOTICE : STATUS_TEXT[pageState]);
   }
   const label = siteButtonLabel();
   siteButton.hidden = label === null;

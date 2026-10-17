@@ -56,7 +56,7 @@ const fetchStylesheet = async (url: string, frameUrl: string | undefined): Promi
 
 chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id || !sender.tab || !isFetchCssRequest(message)) return false;
-  void (async () => sendResponse(await fetchStylesheet(message.url, sender.url)))();
+  void (async () => sendResponse(await fetchStylesheet(message.url, sender.origin ?? sender.url)))();
   return true;
 });
 

@@ -193,8 +193,12 @@ await setSettings({ brightness: 100 });
 
 const perf = await context.newPage();
 await perf.goto('http://127.0.0.1:8701/perf.html');
-const perfMs = await perf.evaluate(() => window.__perfDone);
-check('CSS-in-JS burst stays fast', perfMs < 2500, `${Math.round(perfMs)}ms for 100 frames of 50 insertRule calls on 20k rules`);
+const perfResult = await perf.evaluate(() => window.__perfDone);
+check(
+  'CSS-in-JS burst causes no long tasks',
+  perfResult.longTaskMs < 150,
+  `${Math.round(perfResult.longTaskMs)}ms long tasks, ${Math.round(perfResult.elapsed)}ms for 100 frames of 50 insertRule calls on 20k rules`,
+);
 
 const popup = await context.newPage();
 await popup.setViewportSize({ width: 300, height: 480 });

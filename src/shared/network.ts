@@ -47,5 +47,6 @@ export const isStylesheetFetchAllowed = (cssUrl: string, frameUrl: string | unde
   if (css.protocol !== UrlProtocol.Https && css.protocol !== UrlProtocol.Http) return false;
   if (frame.protocol === UrlProtocol.Https && css.protocol !== UrlProtocol.Https) return false;
   if (css.username || css.password) return false;
-  return !isPrivateHost(css.hostname) || isPrivateHost(frame.hostname);
+  const frameIsWeb = frame.protocol === UrlProtocol.Https || frame.protocol === UrlProtocol.Http;
+  return !isPrivateHost(css.hostname) || (frameIsWeb && isPrivateHost(frame.hostname));
 };

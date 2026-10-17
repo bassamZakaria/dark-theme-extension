@@ -6,15 +6,20 @@
   for (let i = 0; i < 20000; i++) css += `.r${i}{color:#${(i % 4096).toString(16).padStart(3, '0')};background:#fafafa;border:1px solid #eee}`;
   big.textContent = css;
   document.head.appendChild(big);
+  let longTaskMs = 0;
+  new PerformanceObserver((list) => {
+    for (const entry of list.getEntries()) longTaskMs += entry.duration;
+  }).observe({ type: 'longtask', buffered: true });
   window.__perfDone = new Promise((resolve) => {
     addEventListener('load', () => {
       const sheet = document.head.appendChild(document.createElement('style')).sheet;
       const start = performance.now();
+      longTaskMs = 0;
       let frame = 0;
       const tick = () => {
         for (let j = 0; j < 50; j++) sheet.insertRule(`.css-${frame}-${j}{background:#fff;color:#222}`, sheet.cssRules.length);
         if (++frame < 100) requestAnimationFrame(tick);
-        else requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now() - start)));
+        else requestAnimationFrame(() => requestAnimationFrame(() => resolve({ elapsed: performance.now() - start, longTaskMs })));
       };
       requestAnimationFrame(tick);
     });

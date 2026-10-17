@@ -26,6 +26,12 @@ describe('isStylesheetFetchAllowed', () => {
     expect(isStylesheetFetchAllowed('http://127.0.0.1:8702/a.css', 'http://127.0.0.1:8701/')).toBe(true);
   });
 
+  it('treats frames without a web origin as public', () => {
+    expect(isStylesheetFetchAllowed('http://localhost:8712/a.css', 'about:blank')).toBe(false);
+    expect(isStylesheetFetchAllowed('http://localhost:8712/a.css', 'null')).toBe(false);
+    expect(isStylesheetFetchAllowed('https://cdn.example.com/a.css', 'about:blank')).toBe(true);
+  });
+
   it('blocks mixed content, credentials and non-http schemes', () => {
     expect(isStylesheetFetchAllowed('http://cdn.example.com/a.css', 'https://example.com/')).toBe(false);
     expect(isStylesheetFetchAllowed('https://u:p@cdn.example.com/a.css', 'https://example.com/')).toBe(false);
