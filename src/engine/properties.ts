@@ -56,4 +56,9 @@ export const LONGHANDS: ReadonlyMap<string, ColorRole> = new Map<string, ColorRo
 export const roleForProperty = (name: string): ColorRole | undefined =>
   LONGHANDS.get(name) ?? SHORTHANDS.find((shorthand) => shorthand.name === name)?.role;
 
-export const IMAGE_REFERENCE = /url\(|image-set\(|image\(|element\(|cross-fade\(/i;
+export const IMAGE_REFERENCE = /url\(|image-set\(|image\(|element\(|cross-fade\(|src\(/i;
+
+export const URL_CAPABLE_PROPERTIES: ReadonlySet<string> = new Set([BACKGROUND_SHORTHAND, BACKGROUND_IMAGE, 'fill', 'stroke']);
+
+export const mayRequestResource = (name: string, value: string): boolean =>
+  IMAGE_REFERENCE.test(value) || (URL_CAPABLE_PROPERTIES.has(name) && value.includes('var('));

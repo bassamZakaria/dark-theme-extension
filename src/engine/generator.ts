@@ -1,5 +1,5 @@
 import { collectDarkDeclarations, serializeDeclarations } from './declarations';
-import { roleForProperty } from './properties';
+import { mayRequestResource, roleForProperty } from './properties';
 import { transformValue, type TransformContext } from './transform';
 
 export type ExternalSheetLoader = (sheet: CSSStyleSheet) => CSSStyleSheet | null;
@@ -64,7 +64,7 @@ export class RuleGenerator {
   private generateRule(rule: CSSRule, seen: Set<CSSStyleSheet>, allowUrls: boolean): string {
     if (rule instanceof CSSStyleRule) return this.generateStyleRule(rule, seen, allowUrls);
     if (rule instanceof CSSImportRule) return this.generateImport(rule, seen);
-    if (rule instanceof CSSKeyframesRule) return this.generateKeyframes(rule);
+    if (rule instanceof CSSKeyframesRule) return this.generateKeyframes(rule, allowUrls);
     const header = groupHeader(rule);
     if (header && 'cssRules' in rule) {
       const body = this.generateRules((rule as CSSGroupingRule).cssRules, seen, allowUrls);
@@ -103,7 +103,7 @@ export class RuleGenerator {
     return out;
   }
 
-  private generateKeyframes(rule: CSSKeyframesRule): string {
+  private generateKeyframes(rule: CSSKeyframesRule, allowUrls: boolean): string {
     const cached = this.cache.get(rule);
     if (cached !== undefined) return cached;
     let hasColor = false;
@@ -115,6 +115,7 @@ export class RuleGenerator {
         const name = frame.style.item(i);
         const value = frame.style.getPropertyValue(name);
         const role = roleForProperty(name);
+        if (!allowUrls && mayRequestResource(name, value)) continue;
         if (role) hasColor = true;
         body += `${name}:${role ? transformValue(value, role, this.ctx) : value};`;
       }
