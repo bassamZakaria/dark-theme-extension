@@ -10,10 +10,12 @@ const TYPES = { '.html': 'text/html', '.css': 'text/css' };
 const realSites = process.argv.includes('--real');
 
 const requestLog = [];
+const extensionFetches = [];
 const serve = (dir, port) =>
   new Promise((done) => {
     const server = createServer(async (req, res) => {
       requestLog.push(`${port}${new URL(req.url, 'http://x').pathname}`);
+      if (req.headers['sec-fetch-dest'] === 'empty') extensionFetches.push(`${port}${new URL(req.url, 'http://x').pathname}`);
       if (process.env.E2E_DEBUG) console.log(port, req.url, req.headers["sec-fetch-dest"], req.headers["sec-fetch-mode"], req.headers.origin);
       try {
         const path = join(dir, new URL(req.url, 'http://x').pathname);
@@ -190,8 +192,8 @@ const csp = await context.newPage();
 await csp.goto('http://127.0.0.1:8701/csp.html');
 await csp.waitForLoadState('load');
 await csp.waitForTimeout(600);
-const cspRequests = requestLog.filter((entry) => entry === '8702/csp-shadow.css').length;
-check('a stylesheet blocked by the page CSP inside a shadow root is never fetched', cspRequests === 0, `${cspRequests} requests`);
+const cspRequests = extensionFetches.filter((entry) => entry === '8702/csp-shadow.css').length;
+check('a CSP-blocked shadow-root stylesheet is never fetched, even when an image shares its URL', cspRequests === 0, `${cspRequests} extension requests`);
 await csp.close();
 
 const inlineBefore = parseRgb(await computed(page, '#inline', 'backgroundColor'));

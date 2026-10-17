@@ -13,6 +13,20 @@ const resolveHost = (): string | null => {
 
 const host = resolveHost();
 const failedLinks = new WeakSet<HTMLLinkElement>();
+const policyBlocked = new Set<string>();
+
+document.addEventListener(
+  'securitypolicyviolation',
+  (event) => {
+    if (event.disposition !== 'enforce' || !event.effectiveDirective.startsWith('style-src')) return;
+    try {
+      policyBlocked.add(new URL(event.blockedURI).href);
+    } catch {
+      return;
+    }
+  },
+  { capture: true },
+);
 
 document.addEventListener(
   'error',
@@ -50,6 +64,7 @@ const apply = (settings: Settings): void => {
     force,
     isTopFrame,
     failedLinks,
+    policyBlocked,
     fetchCss,
     onStateChange: (next) => {
       state = next;

@@ -15,12 +15,14 @@ export type EngineOptions = {
   force: boolean;
   isTopFrame: boolean;
   failedLinks: WeakSet<HTMLLinkElement>;
+  policyBlocked: ReadonlySet<string>;
   fetchCss: (href: string) => Promise<string | null>;
   onStateChange: (state: EngineState) => void;
 };
 
 const FALLBACK_TIMEOUT_MS = 3000;
 const MAX_CONCURRENT_FETCHES = 4;
+const POLICY_SETTLE_MS = 50;
 const MAX_FETCHES_PER_FRAME = 100;
 const SELECTION: Rgba = { r: 59, g: 94, b: 145, a: 1 };
 const SHEET_SELECTOR = 'style,link[rel~="stylesheet" i]';
@@ -54,7 +56,6 @@ export class DarkEngine {
   private startedFetches = 0;
   private fetchQueue: string[] = [];
   private nodesRemoved = false;
-  private loadedShadowLinks = new WeakSet<HTMLLinkElement>();
   private baseSheet = new CSSStyleSheet();
   private fallbackSheet = new CSSStyleSheet();
   private fallbackActive = true;
@@ -203,7 +204,6 @@ export class DarkEngine {
 
   private onSheetLoad(root: Document | ShadowRoot, event: Event): void {
     if (!isSheetNode(event.target as Node)) return;
-    if (event.target instanceof HTMLLinkElement) this.loadedShadowLinks.add(event.target);
     const styler = this.roots.get(root);
     if (styler) styler.dirty = true;
     this.scheduleFlush();
@@ -252,9 +252,17 @@ export class DarkEngine {
   private isFetchableSource(sheet: CSSStyleSheet): boolean {
     const owner = sheet.ownerNode;
     if (sheet.parentStyleSheet || !(owner instanceof HTMLLinkElement) || this.options.failedLinks.has(owner)) return false;
-    if (!(owner.getRootNode() instanceof ShadowRoot)) return true;
-    if (this.loadedShadowLinks.has(owner)) return true;
-    return performance.getEntriesByName(owner.href, 'resource').some((entry) => entry.duration > 0);
+    return !this.isPolicyBlocked(sheet.href ?? '');
+  }
+
+  private isPolicyBlocked(href: string): boolean {
+    const blocked = this.options.policyBlocked;
+    if (blocked.has(href)) return true;
+    try {
+      return blocked.has(`${new URL(href).origin}/`);
+    } catch {
+      return true;
+    }
   }
 
   private loadExternal(sheet: CSSStyleSheet): CSSStyleSheet | null {
@@ -281,6 +289,11 @@ export class DarkEngine {
   private async fetchExternal(href: string): Promise<void> {
     this.activeFetches++;
     try {
+      await new Promise((resolve) => window.setTimeout(resolve, POLICY_SETTLE_MS));
+      if (this.isPolicyBlocked(href)) {
+        this.external.set(href, 'failed');
+        return;
+      }
       const text = await this.options.fetchCss(href);
       if (text === null) {
         this.external.set(href, 'failed');
