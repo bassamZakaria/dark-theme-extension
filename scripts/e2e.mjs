@@ -1,0 +1,180 @@
+import { chromium } from 'playwright';
+import { createServer } from 'node:http';
+import { readFile, mkdir } from 'node:fs/promises';
+import { extname, join, resolve } from 'node:path';
+import { PNG } from 'pngjs';
+
+const EXTENSION = resolve('dist');
+const OUT = resolve('e2e-output');
+const TYPES = { '.html': 'text/html', '.css': 'text/css' };
+const realSites = process.argv.includes('--real');
+
+const serve = (dir, port) =>
+  new Promise((done) => {
+    const server = createServer(async (req, res) => {
+      try {
+        const path = join(dir, new URL(req.url, 'http://x').pathname);
+        const body = await readFile(path);
+        res.writeHead(200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream' });
+        res.end(body);
+      } catch {
+        res.writeHead(404).end();
+      }
+    });
+    server.listen(port, '127.0.0.1', () => done(server));
+  });
+
+const luminance = ([r, g, b]) => {
+  const lin = (c) => ((c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+};
+
+const results = [];
+const check = (name, pass, detail = '') => {
+  results.push({ name, pass, detail });
+  console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
+};
+
+const pixelAt = async (page, x, y) => {
+  const shot = PNG.sync.read(await page.screenshot({ clip: { x, y, width: 1, height: 1 } }));
+  return [shot.data[0], shot.data[1], shot.data[2]];
+};
+
+const elementPixel = async (page, selector, dx = 4, dy = 4) => {
+  const box = await page.locator(selector).first().boundingBox();
+  return pixelAt(page, Math.round(box.x + dx), Math.round(box.y + dy));
+};
+
+const computed = (page, selector, prop) =>
+  page.evaluate(([s, p]) => getComputedStyle(document.querySelector(s))[p], [selector, prop]);
+
+const parseRgb = (value) => value.match(/[\d.]+/g).slice(0, 3).map(Number);
+
+const sites = [await serve(resolve('fixtures/site'), 8701), await serve(resolve('fixtures/cdn'), 8702)];
+await mkdir(OUT, { recursive: true });
+
+const context = await chromium.launchPersistentContext('', {
+  channel: 'chromium',
+  headless: true,
+  viewport: { width: 1280, height: 900 },
+  args: [`--disable-extensions-except=${EXTENSION}`, `--load-extension=${EXTENSION}`],
+});
+let [worker] = context.serviceWorkers();
+worker ??= await context.waitForEvent('serviceworker');
+const extensionId = worker.url().split('/')[2];
+const setSettings = (patch) =>
+  worker.evaluate(async (p) => {
+    const { settings } = await chrome.storage.local.get('settings');
+    await chrome.storage.local.set({ settings: { ...settings, ...p } });
+  }, patch);
+
+const page = await context.newPage();
+await page.goto('http://127.0.0.1:8701/light.html');
+await page.waitForLoadState('load');
+await page.waitForTimeout(800);
+await page.screenshot({ path: join(OUT, 'light.png'), fullPage: true });
+
+const bodyBg = luminance(parseRgb(await computed(page, 'body', 'backgroundColor')));
+check('page background is dark', bodyBg < 0.03, `L=${bodyBg.toFixed(3)}`);
+
+const targets = ['#card', '#tw', '#xo', '#cssjs', '#inline', '#legacy', '#media'];
+for (const selector of targets) {
+  const bg = luminance(await elementPixel(page, selector));
+  const fg = luminance(parseRgb(await computed(page, selector === '#legacy' ? '#font' : selector, 'color')));
+  check(`${selector} dark background + light text`, bg < 0.05 && fg > 0.45, `bg=${bg.toFixed(3)} text=${fg.toFixed(3)}`);
+}
+
+const linkL = luminance(parseRgb(await computed(page, '#link', 'color')));
+check('link stays readable', linkL > 0.3, `L=${linkL.toFixed(3)}`);
+const btn = parseRgb(await computed(page, '#btn', 'backgroundColor'));
+check('button keeps its blue hue', btn[2] > btn[0] && btn[2] > btn[1], `rgb=${btn}`);
+const tint = await computed(page, '#tint', 'backgroundColor');
+check('faint black tint becomes faint light tint', /rgba\((2\d\d), \1, \1, 0\.05\)/.test(tint), tint);
+
+const widgetBg = luminance(await elementPixel(page, '#widget', 20, 10));
+check('closed shadow DOM content is dark', widgetBg < 0.05, `bg=${widgetBg.toFixed(3)}`);
+
+const photo = await elementPixel(page, '#photo', 6, 6);
+check('images are untouched', photo[0] > 240 && photo[1] > 190 && photo[2] < 30, `rgb=${photo}`);
+check('no filter on html', (await computed(page, 'html', 'filter')) === 'none');
+
+const frame = page.frameLocator('#frame');
+const frameBg = await frame.locator('body').evaluate((el) => getComputedStyle(el).backgroundColor);
+check('iframe content is dark', luminance(parseRgb(frameBg)) < 0.03, frameBg);
+
+await setSettings({ brightness: 70, warmth: 60 });
+await page.waitForTimeout(400);
+const warmText = parseRgb(await computed(page, '#card', 'color'));
+check('warmth and brightness apply live', warmText[0] > warmText[2] && luminance(warmText) < 0.6, `rgb=${warmText}`);
+await page.screenshot({ path: join(OUT, 'light-warm.png') });
+await setSettings({ brightness: 100, warmth: 0 });
+
+await setSettings({ sites: { '127.0.0.1': 'off' } });
+await page.waitForTimeout(300);
+const offBg = parseRgb(await computed(page, 'body', 'backgroundColor'));
+const offInline = await computed(page, '#inline', 'backgroundColor');
+check('turning a site off restores original colors', offBg.join() === '255,255,255' && offInline === 'rgb(255, 255, 255)', `${offBg} / ${offInline}`);
+await setSettings({ sites: {} });
+await page.waitForTimeout(300);
+const onAgain = luminance(parseRgb(await computed(page, 'body', 'backgroundColor')));
+check('turning it back on re-applies', onAgain < 0.03);
+
+const dark = await context.newPage();
+await dark.goto('http://127.0.0.1:8701/dark.html');
+await dark.waitForLoadState('load');
+await dark.waitForTimeout(500);
+const chip = await computed(dark, '#chip', 'backgroundColor');
+const darkBody = await computed(dark, 'body', 'backgroundColor');
+check('already-dark site is left alone', chip === 'rgb(255, 255, 255)' && darkBody === 'rgb(18, 18, 18)', `${darkBody} / chip ${chip}`);
+const darkStatus = await worker.evaluate(async () => {
+  const [tab] = await chrome.tabs.query({ url: 'http://127.0.0.1:8701/dark.html' });
+  return chrome.tabs.sendMessage(tab.id, { type: 'get-status' }, { frameId: 0 });
+});
+check('already-dark site reports standing-by', darkStatus?.state === 'standing-by', JSON.stringify(darkStatus));
+await dark.screenshot({ path: join(OUT, 'dark.png') });
+
+const spa = await context.newPage();
+await spa.goto('http://127.0.0.1:8701/spa.html');
+await spa.waitForTimeout(900);
+const late = luminance(await elementPixel(spa, '#late'));
+const lateInline = luminance(parseRgb(await computed(spa, '#late-inline', 'backgroundColor')));
+check('late-inserted styles and nodes are dark', late < 0.05 && lateInline < 0.03, `late=${late.toFixed(3)} inline=${lateInline.toFixed(3)}`);
+await spa.screenshot({ path: join(OUT, 'spa.png') });
+
+const popup = await context.newPage();
+await popup.setViewportSize({ width: 300, height: 480 });
+await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+await popup.waitForTimeout(300);
+await popup.screenshot({ path: join(OUT, 'popup.png'), fullPage: true });
+const popupErrors = [];
+popup.on('pageerror', (e) => popupErrors.push(e.message));
+check('popup renders', (await popup.locator('h1').textContent()) === 'Dusk' && popupErrors.length === 0);
+
+if (realSites) {
+  for (const [name, url] of [
+    ['wikipedia', 'https://en.wikipedia.org/wiki/Dark_mode'],
+    ['hackernews', 'https://news.ycombinator.com/'],
+    ['mdn', 'https://developer.mozilla.org/en-US/docs/Web/CSS/color'],
+    ['github', 'https://github.com/microsoft/playwright'],
+    ['bbc', 'https://www.bbc.com/news'],
+  ]) {
+    const p = await context.newPage();
+    try {
+      const started = Date.now();
+      await p.goto(url, { waitUntil: 'load', timeout: 30000 });
+      await p.waitForTimeout(1500);
+      await p.screenshot({ path: join(OUT, `real-${name}.png`) });
+      const bg = luminance(await pixelAt(p, 640, 450));
+      check(`real site ${name} renders dark`, bg < 0.1, `center L=${bg.toFixed(3)} load=${Date.now() - started}ms`);
+    } catch (error) {
+      check(`real site ${name}`, false, error.message.split('\n')[0]);
+    }
+    await p.close();
+  }
+}
+
+await context.close();
+sites.forEach((s) => s.close());
+const failed = results.filter((r) => !r.pass);
+console.log(`\n${results.length - failed.length}/${results.length} passed`);
+process.exit(failed.length ? 1 : 0);
