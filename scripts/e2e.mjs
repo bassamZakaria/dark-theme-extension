@@ -9,9 +9,12 @@ const OUT = resolve('e2e-output');
 const TYPES = { '.html': 'text/html', '.css': 'text/css' };
 const realSites = process.argv.includes('--real');
 
+const requestLog = [];
 const serve = (dir, port) =>
   new Promise((done) => {
     const server = createServer(async (req, res) => {
+      requestLog.push(`${port}${new URL(req.url, 'http://x').pathname}`);
+      if (process.env.E2E_DEBUG) console.log(port, req.url, req.headers["sec-fetch-dest"], req.headers["sec-fetch-mode"], req.headers.origin);
       try {
         const path = join(dir, new URL(req.url, 'http://x').pathname);
         const body = await readFile(path);
@@ -140,6 +143,58 @@ const late = luminance(await elementPixel(spa, '#late'));
 const lateInline = luminance(parseRgb(await computed(spa, '#late-inline', 'backgroundColor')));
 check('late-inserted styles and nodes are dark', late < 0.05 && lateInline < 0.03, `late=${late.toFixed(3)} inline=${lateInline.toFixed(3)}`);
 await spa.screenshot({ path: join(OUT, 'spa.png') });
+
+const reg = await context.newPage();
+await reg.goto('http://127.0.0.1:8701/regressions.html');
+await reg.waitForLoadState('load');
+await reg.waitForTimeout(500);
+check('shorthand copy does not undo a later border-width override', (await computed(reg, '#sh', 'borderTopWidth')) === '0px');
+check('later background-image url survives', (await computed(reg, '#bi', 'backgroundImage')).startsWith('url('));
+const vo = await computed(reg, '#vo', 'backgroundColor');
+check('variable overridden to transparent stays transparent', vo === 'rgba(0, 0, 0, 0)', vo);
+const cc = await reg.evaluate(() => {
+  const el = document.querySelector('#cc');
+  const style = getComputedStyle(el);
+  return [style.borderTopColor, style.color];
+});
+check('variable overridden to currentColor follows text color', cc[0] === cc[1], cc.join(' vs '));
+await reg.evaluate(() => document.querySelector('#wrap').remove());
+await reg.evaluate(() => {
+  const el = document.createElement('div');
+  el.id = 'gone-probe';
+  el.className = 'gone';
+  el.textContent = 'probe';
+  document.body.append(el);
+});
+await reg.waitForTimeout(300);
+const gone = await computed(reg, '#gone-probe', 'backgroundColor');
+check('removing a container with a style removes its recolored rules', gone === 'rgba(0, 0, 0, 0)', gone);
+await reg.evaluate(() => {
+  customElements.define('late-widget', class extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: 'closed' }).innerHTML = '<style>div{background:#fff;color:#000;height:40px}</style><div>late</div>';
+    }
+  });
+  document.querySelector('#late-host').append(document.createElement('late-widget'));
+});
+await reg.waitForTimeout(400);
+const lateShadow = luminance(await elementPixel(reg, '#late-host', 300, 20));
+check('web component created after load is dark', lateShadow < 0.05, `bg=${lateShadow.toFixed(3)}`);
+const missingRequests = requestLog.filter((entry) => entry === '8702/missing.css').length;
+check('a stylesheet that failed to load is never re-fetched by the extension', missingRequests === 1, `${missingRequests} requests`);
+
+const inlineBefore = parseRgb(await computed(page, '#inline', 'backgroundColor'));
+await setSettings({ brightness: 50 });
+await page.waitForTimeout(400);
+const inlineAfter = parseRgb(await computed(page, '#inline', 'backgroundColor'));
+check('inline styles follow tuning changes', inlineAfter.join() !== inlineBefore.join(), `${inlineBefore} -> ${inlineAfter}`);
+await setSettings({ brightness: 100 });
+
+const perf = await context.newPage();
+await perf.goto('http://127.0.0.1:8701/perf.html');
+const perfMs = await perf.evaluate(() => window.__perfDone);
+check('CSS-in-JS burst stays fast', perfMs < 2500, `${Math.round(perfMs)}ms for 100 frames of 50 insertRule calls on 20k rules`);
 
 const popup = await context.newPage();
 await popup.setViewportSize({ width: 300, height: 480 });

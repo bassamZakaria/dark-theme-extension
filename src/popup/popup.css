@@ -55,7 +55,8 @@ body {
   position: absolute;
   inset: 0;
   border-radius: 11px;
-  background: var(--border);
+  border: 1px solid var(--muted);
+  background: var(--surface);
   transition: background 0.15s;
   pointer-events: none;
 }
@@ -63,16 +64,17 @@ body {
 .track::after {
   content: '';
   position: absolute;
-  top: 3px;
-  left: 3px;
+  top: 2px;
+  left: 2px;
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: var(--text);
+  background: var(--muted);
   transition: transform 0.15s;
 }
 
 .switch input:checked + .track {
+  border-color: var(--accent);
   background: var(--accent);
 }
 

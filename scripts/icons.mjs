@@ -6,7 +6,6 @@ const BACKGROUND = [32, 36, 44];
 const MOON = [174, 203, 250];
 const SUPERSAMPLE = 4;
 
-
 const drawIcon = (size) => {
   const png = new PNG({ width: size, height: size });
   for (let y = 0; y < size; y++) {

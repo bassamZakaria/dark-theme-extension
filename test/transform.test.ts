@@ -57,18 +57,30 @@ describe('transformValue', () => {
 });
 
 describe('deriveCustomProperty', () => {
-  it('derives one variable per role for color values', () => {
-    const derived = deriveCustomProperty('--bg', '#fff', ctx);
-    expect(derived.map((d) => d.name)).toEqual(['--dusk-bg--bg', '--dusk-text--bg', '--dusk-border--bg']);
+  const byName = (name: string, value: string) =>
+    Object.fromEntries(deriveCustomProperty(name, value, ctx).map((d) => [d.name, d.value]));
+
+  it('derives a remapped variable per role for color values', () => {
+    const derived = byName('--bg', '#fff');
+    expect(derived['--dusk-bg--bg']).toBe('rgb(0, 0, 0)');
+    expect(derived['--dusk-text--bg']).toBe('rgb(0, 0, 0)');
+    expect(derived['--dusk-border--bg']).toBe('rgb(0, 0, 0)');
   });
 
   it('derives rgb triplets for channel variables, keeping the separator', () => {
-    expect(deriveCustomProperty('--c', '255 255 255', ctx)[0]).toEqual({ name: '--dusk-bg-rgb--c', value: '0 0 0' });
-    expect(deriveCustomProperty('--c', '255, 0, 0', ctx)[0]).toEqual({ name: '--dusk-bg-rgb--c', value: '0, 255, 255' });
+    expect(byName('--c', '255 255 255')['--dusk-bg-rgb--c']).toBe('0 0 0');
+    expect(byName('--c', '255, 0, 0')['--dusk-bg-rgb--c']).toBe('0, 255, 255');
   });
 
-  it('derives references to other variables and skips non-color values', () => {
-    expect(deriveCustomProperty('--a', 'var(--b)', ctx)[0]).toEqual({ name: '--dusk-bg--a', value: 'var(--dusk-bg--b, var(--b))' });
-    expect(deriveCustomProperty('--gap', '16px', ctx)).toEqual([]);
+  it('derives references to other variables', () => {
+    expect(byName('--a', 'var(--b)')['--dusk-bg--a']).toBe('var(--dusk-bg--b, var(--b))');
+  });
+
+  it('always derives, passing non-color values through so overrides beat inherited derived values', () => {
+    const derived = byName('--accent', 'transparent');
+    expect(derived['--dusk-bg--accent']).toBe('transparent');
+    expect(derived['--dusk-bg-rgb--accent']).toBe('transparent');
+    expect(byName('--line', 'currentColor')['--dusk-border--line']).toBe('currentColor');
+    expect(Object.keys(byName('--gap', '16px'))).toHaveLength(6);
   });
 });

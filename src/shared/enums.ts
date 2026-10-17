@@ -32,3 +32,13 @@ export enum EngineState {
   Active = 'active',
   StandingBy = 'standing-by',
 }
+
+export enum StorageArea {
+  Local = 'local',
+}
+
+export enum UrlProtocol {
+  Http = 'http:',
+  Https = 'https:',
+  File = 'file:',
+}

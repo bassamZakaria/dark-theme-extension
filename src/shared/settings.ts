@@ -1,4 +1,4 @@
-import { SiteMode, StorageKey } from './enums';
+import { SiteMode, StorageKey, UrlProtocol } from './enums';
 
 export type Settings = {
   enabled: boolean;
@@ -70,8 +70,9 @@ export const hostFromUrl = (url: string | undefined): string | null => {
   if (!url) return null;
   try {
     const parsed = new URL(url);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:' && parsed.protocol !== 'file:') return null;
-    return parsed.protocol === 'file:' ? 'file://' : parsed.hostname;
+    if (parsed.protocol === UrlProtocol.File) return `${UrlProtocol.File}//`;
+    if (parsed.protocol !== UrlProtocol.Http && parsed.protocol !== UrlProtocol.Https) return null;
+    return parsed.hostname;
   } catch {
     return null;
   }

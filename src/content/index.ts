@@ -1,4 +1,4 @@
-import { EngineState, MessageType, SiteMode, StorageKey } from '../shared/enums';
+import { EngineState, MessageType, SiteMode, StorageArea, StorageKey } from '../shared/enums';
 import type { FetchCssResponse, StatusResponse } from '../shared/messages';
 import { hostFromUrl, loadSettings, normalizeSettings, type Settings } from '../shared/settings';
 import { DarkEngine } from '../engine/engine';
@@ -12,6 +12,15 @@ const resolveHost = (): string | null => {
 };
 
 const host = resolveHost();
+const loadedLinks = new WeakSet<HTMLLinkElement>();
+
+document.addEventListener(
+  'load',
+  (event) => {
+    if (event.target instanceof HTMLLinkElement) loadedLinks.add(event.target);
+  },
+  { capture: true },
+);
 let engine: DarkEngine | null = null;
 let state = EngineState.Inactive;
 
@@ -40,6 +49,7 @@ const apply = (settings: Settings): void => {
     tuning,
     force,
     isTopFrame,
+    loadedLinks,
     fetchCss,
     onStateChange: (next) => {
       state = next;
@@ -48,10 +58,16 @@ const apply = (settings: Settings): void => {
 };
 
 if (document.documentElement instanceof HTMLHtmlElement) {
-  void loadSettings().then(apply, () => undefined);
+  void (async () => {
+    try {
+      apply(await loadSettings());
+    } catch {
+      apply(normalizeSettings(undefined));
+    }
+  })();
 
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local' || !changes[StorageKey.Settings]) return;
+    if (area !== StorageArea.Local || !changes[StorageKey.Settings]) return;
     apply(normalizeSettings(changes[StorageKey.Settings].newValue));
   });
 

@@ -5,7 +5,15 @@ import { transformValue, type TransformContext } from './transform';
 type Original = { value: string; priority: string };
 type Tracked = { originals: Map<string, Original>; applied: Map<string, string>; derived: Set<string> };
 
-const RELEVANT_STYLE = /color|background|border|outline|fill|stroke|--|decoration|caret|column-rule|emphasis/i;
+const RELEVANT_PROPERTY = /color|background|border|outline|fill|stroke|^\s*--|decoration|caret|column-rule|emphasis/i;
+
+const relevantStyleText = (styleAttribute: string | null): string =>
+  styleAttribute
+    ? styleAttribute
+        .split(';')
+        .filter((declaration) => RELEVANT_PROPERTY.test(declaration.split(':', 1)[0] ?? ''))
+        .join(';')
+    : '';
 
 const ATTRIBUTE_COLORS: ReadonlyArray<{ attribute: string; property: string; role: ColorRole; tags?: ReadonlySet<string> }> = [
   { attribute: 'bgcolor', property: 'background-color', role: ColorRole.Background },
@@ -17,16 +25,20 @@ export const INLINE_SELECTOR = '[style],[bgcolor],font[color],body[text]';
 export const INLINE_ATTRIBUTES = ['style', 'bgcolor', 'color', 'text'];
 
 const signature = (element: Element): string =>
-  INLINE_ATTRIBUTES.map((attribute) => element.getAttribute(attribute) ?? '').join('\u0000');
+  [relevantStyleText(element.getAttribute('style')), ...INLINE_ATTRIBUTES.slice(1).map((attribute) => element.getAttribute(attribute) ?? '')].join(
+    '\u0000',
+  );
 
 export class InlineStyler {
   private tracked = new Map<HTMLElement | SVGElement, Tracked>();
   private written = new WeakMap<Element, string>();
+  private scratch: CSSStyleDeclaration | null = null;
 
   constructor(private ctx: TransformContext) {}
 
   setContext(ctx: TransformContext): void {
     this.ctx = ctx;
+    this.written = new WeakMap();
     for (const element of [...this.tracked.keys()]) this.process(element);
   }
 
@@ -37,13 +49,17 @@ export class InlineStyler {
 
   process(element: Element): void {
     if (!(element instanceof HTMLElement || element instanceof SVGElement)) return;
-    const styleAttribute = element.getAttribute('style');
     const existing = this.tracked.get(element);
-    if (existing && this.written.get(element) === signature(element)) return;
+    const currentSignature = signature(element);
+    if (this.written.get(element) === currentSignature) return;
+    const relevantStyle = relevantStyleText(element.getAttribute('style'));
     const hasAttributeColor = ATTRIBUTE_COLORS.some(
       ({ attribute, tags }) => element.hasAttribute(attribute) && (!tags || tags.has(element.tagName)),
     );
-    if (!existing && !hasAttributeColor && !(styleAttribute && RELEVANT_STYLE.test(styleAttribute))) return;
+    if (!existing && !hasAttributeColor && !relevantStyle) {
+      this.written.set(element, currentSignature);
+      return;
+    }
     const state = existing ?? { originals: new Map(), applied: new Map(), derived: new Set() };
     this.refreshOriginals(element, state);
     this.apply(element, state);
@@ -85,7 +101,8 @@ export class InlineStyler {
 
   private apply(element: HTMLElement | SVGElement, state: Tracked): void {
     const style = element.style;
-    const scratch = document.createElement('div').style;
+    this.scratch ??= document.createElement('div').style;
+    const scratch = this.scratch;
     for (const [name, original] of state.originals) {
       const attributeValue = state.applied.get(`attr:${name}`);
       const source = original.value || attributeValue || '';

@@ -2,7 +2,7 @@ import { collectDarkDeclarations, serializeDeclarations } from './declarations';
 import { roleForProperty } from './properties';
 import { transformValue, type TransformContext } from './transform';
 
-export type ExternalSheetLoader = (href: string) => CSSStyleSheet | null;
+export type ExternalSheetLoader = (sheet: CSSStyleSheet) => CSSStyleSheet | null;
 
 const readRules = (sheet: CSSStyleSheet): CSSRuleList | null => {
   try {
@@ -11,9 +11,6 @@ const readRules = (sheet: CSSStyleSheet): CSSRuleList | null => {
     return null;
   }
 };
-
-const wrapMedia = (mediaText: string, body: string): string =>
-  mediaText && mediaText !== 'all' ? `@media ${mediaText}{${body}}` : body;
 
 const groupHeader = (rule: CSSRule): string | null => {
   if (rule instanceof CSSMediaRule) return `@media ${rule.media.mediaText}`;
@@ -36,50 +33,69 @@ export class RuleGenerator {
     private loadExternal: ExternalSheetLoader,
   ) {}
 
-  generateSheet(sheet: CSSStyleSheet, seen = new Set<CSSStyleSheet>()): string {
-    if (seen.has(sheet) || sheet.disabled) return '';
-    seen.add(sheet);
-    let rules = readRules(sheet);
-    if (!rules && sheet.href) {
-      const external = this.loadExternal(sheet.href);
-      rules = external ? readRules(external) : null;
+  generateSheetRules(sheet: CSSStyleSheet): string[] {
+    const rules = this.resolveRules(sheet);
+    if (!rules) return [];
+    const seen = new Set<CSSStyleSheet>([sheet]);
+    const out: string[] = [];
+    for (const rule of rules) {
+      const generated = this.generateRule(rule, seen, true);
+      if (generated) out.push(generated);
     }
-    if (!rules) return '';
-    return wrapMedia(sheet.media.mediaText, this.generateRules(rules, seen));
-  }
-
-  private generateRules(rules: CSSRuleList, seen: Set<CSSStyleSheet>): string {
-    let out = '';
-    for (const rule of rules) out += this.generateRule(rule, seen);
     return out;
   }
 
-  private generateRule(rule: CSSRule, seen: Set<CSSStyleSheet>): string {
-    if (rule instanceof CSSStyleRule) return this.generateStyleRule(rule, seen);
-    if (rule instanceof CSSImportRule) {
-      if (!rule.styleSheet) return '';
-      return wrapMedia(rule.media.mediaText, this.generateSheet(rule.styleSheet, seen));
-    }
+  private resolveRules(sheet: CSSStyleSheet): CSSRuleList | null {
+    if (sheet.disabled) return null;
+    const rules = readRules(sheet);
+    if (rules || !sheet.href) return rules;
+    const external = this.loadExternal(sheet);
+    return external ? readRules(external) : null;
+  }
+
+  private generateRules(rules: CSSRuleList, seen: Set<CSSStyleSheet>, allowUrls: boolean): string {
+    let out = '';
+    for (const rule of rules) out += this.generateRule(rule, seen, allowUrls);
+    return out;
+  }
+
+  private generateRule(rule: CSSRule, seen: Set<CSSStyleSheet>, allowUrls: boolean): string {
+    if (rule instanceof CSSStyleRule) return this.generateStyleRule(rule, seen, allowUrls);
+    if (rule instanceof CSSImportRule) return this.generateImport(rule, seen);
     if (rule instanceof CSSKeyframesRule) return this.generateKeyframes(rule);
     const header = groupHeader(rule);
     if (header && 'cssRules' in rule) {
-      const body = this.generateRules((rule as CSSGroupingRule).cssRules, seen);
+      const body = this.generateRules((rule as CSSGroupingRule).cssRules, seen, allowUrls);
       return body ? `${header}{${body}}` : '';
     }
     if ('style' in rule && !('selectorText' in rule)) {
-      return serializeDeclarations(collectDarkDeclarations((rule as CSSRule & { style: CSSStyleDeclaration }).style, this.ctx));
+      const style = (rule as CSSRule & { style: CSSStyleDeclaration }).style;
+      return serializeDeclarations(collectDarkDeclarations(style, this.ctx, allowUrls));
     }
     return '';
   }
 
-  private generateStyleRule(rule: CSSStyleRule, seen: Set<CSSStyleSheet>): string {
+  private generateImport(rule: CSSImportRule, seen: Set<CSSStyleSheet>): string {
+    const sheet = rule.styleSheet;
+    if (!sheet || seen.has(sheet)) return '';
+    seen.add(sheet);
+    const rules = this.resolveRules(sheet);
+    if (!rules) return '';
+    let body = this.generateRules(rules, seen, false);
+    if (!body) return '';
+    const layer = (rule as CSSImportRule & { layerName?: string | null }).layerName;
+    if (layer) body = `@layer ${layer}{${body}}`;
+    return `@media ${rule.media.mediaText || 'all'}{${body}}`;
+  }
+
+  private generateStyleRule(rule: CSSStyleRule, seen: Set<CSSStyleSheet>, allowUrls: boolean): string {
     const nested = rule.cssRules?.length ? rule.cssRules : null;
     if (!nested) {
       const cached = this.cache.get(rule);
       if (cached !== undefined) return cached;
     }
-    const declarations = serializeDeclarations(collectDarkDeclarations(rule.style, this.ctx));
-    const children = nested ? this.generateRules(nested, seen) : '';
+    const declarations = serializeDeclarations(collectDarkDeclarations(rule.style, this.ctx, allowUrls));
+    const children = nested ? this.generateRules(nested, seen, allowUrls) : '';
     const out = declarations || children ? `${rule.selectorText}{${declarations}${children}}` : '';
     if (!nested) this.cache.set(rule, out);
     return out;

@@ -1,32 +1,29 @@
-import { BACKGROUND_COLOR, BACKGROUND_IMAGE, BACKGROUND_SHORTHAND, IMAGE_REFERENCE, LONGHANDS, SHORTHANDS } from './properties';
+import { BACKGROUND_IMAGE, IMAGE_REFERENCE, LONGHANDS, SHORTHANDS } from './properties';
 import { deriveCustomProperty, transformValue, type TransformContext } from './transform';
 
 export type Declaration = { name: string; value: string; priority: string };
 
-export const collectDarkDeclarations = (style: CSSStyleDeclaration, ctx: TransformContext): Declaration[] => {
+export const collectDarkDeclarations = (style: CSSStyleDeclaration, ctx: TransformContext, allowUrls = true): Declaration[] => {
   const result: Declaration[] = [];
   const done = new Set<string>();
-  for (const shorthand of SHORTHANDS) {
-    const value = style.getPropertyValue(shorthand.name);
+  for (const [name, role] of LONGHANDS) {
+    const value = style.getPropertyValue(name);
     if (!value) continue;
-    if (shorthand.name === BACKGROUND_SHORTHAND && IMAGE_REFERENCE.test(value)) {
-      done.add(BACKGROUND_IMAGE);
-      continue;
-    }
+    done.add(name);
+    if (name === BACKGROUND_IMAGE && !allowUrls && (IMAGE_REFERENCE.test(value) || !value.includes('gradient('))) continue;
+    result.push({ name, value: transformValue(value, role, ctx), priority: style.getPropertyPriority(name) });
+  }
+  for (const shorthand of SHORTHANDS) {
+    if (shorthand.longhands.some((longhand) => done.has(longhand))) continue;
+    const value = style.getPropertyValue(shorthand.name);
+    if (!value || !value.includes('var(')) continue;
+    for (const longhand of shorthand.longhands) done.add(longhand);
+    if (!allowUrls && IMAGE_REFERENCE.test(value)) continue;
     result.push({
       name: shorthand.name,
       value: transformValue(value, shorthand.role, ctx),
       priority: style.getPropertyPriority(shorthand.name),
     });
-    for (const longhand of shorthand.longhands) done.add(longhand);
-  }
-  for (const [name, role] of LONGHANDS) {
-    if (done.has(name)) continue;
-    const value = style.getPropertyValue(name);
-    if (!value) continue;
-    if (name === BACKGROUND_IMAGE && IMAGE_REFERENCE.test(value)) continue;
-    if (name === BACKGROUND_COLOR || name === BACKGROUND_IMAGE) done.add(name);
-    result.push({ name, value: transformValue(value, role, ctx), priority: style.getPropertyPriority(name) });
   }
   for (let i = 0; i < style.length; i++) {
     const name = style.item(i);

@@ -130,28 +130,22 @@ export const transformValue = (value: string, role: ColorRole, ctx: TransformCon
   return out;
 };
 
-export const hasColorContent = (value: string): boolean => {
-  const probe: TransformContext = { map: (color) => ({ ...color, r: (color.r + 1) % 256 }), resolve: () => null };
-  return transformValue(value, ColorRole.Text, probe) !== value;
-};
-
 export type DerivedDeclaration = { name: string; value: string };
 
 export const deriveCustomProperty = (name: string, value: string, ctx: TransformContext): DerivedDeclaration[] => {
   const result: DerivedDeclaration[] = [];
   const triplet = RGB_TRIPLET.exec(value);
   for (const role of Object.values(ColorRole)) {
+    result.push({ name: derivedVarName(name, role), value: transformValue(value, role, ctx) });
+    let rgbValue = value;
     if (triplet) {
       const color: Rgba = { r: Number(triplet[1]), g: Number(triplet[3]), b: Number(triplet[4]), a: 1 };
       if (color.r <= 255 && color.g <= 255 && color.b <= 255) {
         const mapped = ctx.map(color, role);
-        const separator = triplet[2] ?? ' ';
-        result.push({ name: derivedRgbVarName(name, role), value: [mapped.r, mapped.g, mapped.b].map(Math.round).join(separator) });
+        rgbValue = [mapped.r, mapped.g, mapped.b].map(Math.round).join(triplet[2] ?? ' ');
       }
-      continue;
     }
-    const transformed = transformValue(value, role, ctx);
-    if (transformed !== value) result.push({ name: derivedVarName(name, role), value: transformed });
+    result.push({ name: derivedRgbVarName(name, role), value: rgbValue });
   }
   return result;
 };

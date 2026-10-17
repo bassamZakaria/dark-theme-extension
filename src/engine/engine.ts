@@ -14,11 +14,14 @@ export type EngineOptions = {
   tuning: Tuning;
   force: boolean;
   isTopFrame: boolean;
+  loadedLinks: WeakSet<HTMLLinkElement>;
   fetchCss: (href: string) => Promise<string | null>;
   onStateChange: (state: EngineState) => void;
 };
 
 const FALLBACK_TIMEOUT_MS = 3000;
+const MAX_CONCURRENT_FETCHES = 4;
+const MAX_FETCHES_PER_PAGE = 100;
 const SELECTION: Rgba = { r: 59, g: 94, b: 145, a: 1 };
 const SHEET_SELECTOR = 'style,link[rel~="stylesheet" i]';
 const SHEET_ATTRIBUTES = new Set(['media', 'disabled', 'rel', 'href']);
@@ -47,6 +50,10 @@ export class DarkEngine {
   private observers = new Map<Document | ShadowRoot, MutationObserver>();
   private external = new Map<string, ExternalEntry>();
   private pendingFetches = 0;
+  private activeFetches = 0;
+  private startedFetches = 0;
+  private fetchQueue: string[] = [];
+  private nodesRemoved = false;
   private baseSheet = new CSSStyleSheet();
   private fallbackSheet = new CSSStyleSheet();
   private fallbackActive = true;
@@ -133,7 +140,7 @@ export class DarkEngine {
   }
 
   private createGenerator(): RuleGenerator {
-    return new RuleGenerator(this.ctx, (href) => this.loadExternal(href));
+    return new RuleGenerator(this.ctx, (sheet) => this.loadExternal(sheet));
   }
 
   private writeBaseSheets(): void {
@@ -188,6 +195,7 @@ export class DarkEngine {
 
   private onSheetLoad(root: Document | ShadowRoot, event: Event): void {
     if (!isSheetNode(event.target as Node)) return;
+    if (event.target instanceof HTMLLinkElement) this.options.loadedLinks.add(event.target);
     const styler = this.roots.get(root);
     if (styler) styler.dirty = true;
     this.scheduleFlush();
@@ -217,7 +225,11 @@ export class DarkEngine {
           if (isSheetNode(node) || node.querySelector(SHEET_SELECTOR)) sheetsChanged = true;
           this.dirtyTrees.add(node);
         }
-        for (const node of record.removedNodes) if (isSheetNode(node)) sheetsChanged = true;
+        for (const node of record.removedNodes) {
+          if (!(node instanceof Element)) continue;
+          this.nodesRemoved = true;
+          if (isSheetNode(node) || node.querySelector(SHEET_SELECTOR)) sheetsChanged = true;
+        }
       } else if (record.type === 'characterData') {
         if (record.target.parentNode instanceof HTMLStyleElement) sheetsChanged = true;
       } else if (record.target instanceof Element) {
@@ -229,17 +241,37 @@ export class DarkEngine {
     if (sheetsChanged || this.dirtyTrees.size || this.dirtyElements.size) this.scheduleFlush();
   }
 
-  private loadExternal(href: string): CSSStyleSheet | null {
+  private isLoadedSource(sheet: CSSStyleSheet): boolean {
+    let current: CSSStyleSheet | null = sheet;
+    while (current?.parentStyleSheet) current = current.parentStyleSheet;
+    const owner = current?.ownerNode;
+    if (!(owner instanceof HTMLLinkElement)) return owner instanceof HTMLStyleElement;
+    return this.options.loadedLinks.has(owner);
+  }
+
+  private loadExternal(sheet: CSSStyleSheet): CSSStyleSheet | null {
+    const href = sheet.href;
+    if (!href) return null;
     const entry = this.external.get(href);
     if (entry instanceof CSSStyleSheet) return entry;
-    if (entry) return null;
+    if (entry || !this.isLoadedSource(sheet) || this.startedFetches >= MAX_FETCHES_PER_PAGE) return null;
     this.external.set(href, 'pending');
+    this.startedFetches++;
     this.pendingFetches++;
-    void this.fetchExternal(href);
+    this.fetchQueue.push(href);
+    this.drainFetchQueue();
     return null;
   }
 
+  private drainFetchQueue(): void {
+    while (this.activeFetches < MAX_CONCURRENT_FETCHES && this.fetchQueue.length) {
+      const href = this.fetchQueue.shift();
+      if (href) void this.fetchExternal(href);
+    }
+  }
+
   private async fetchExternal(href: string): Promise<void> {
+    this.activeFetches++;
     try {
       const text = await this.options.fetchCss(href);
       if (text === null) {
@@ -253,13 +285,27 @@ export class DarkEngine {
     } catch {
       this.external.set(href, 'failed');
     } finally {
+      this.activeFetches--;
       this.pendingFetches--;
+      this.drainFetchQueue();
       if (this.pendingFetches === 0) this.scheduleFlush();
     }
   }
 
   private flush(): void {
-    if (this.state !== EngineState.Active) return;
+    if (this.state !== EngineState.Active) {
+      this.dirtyTrees.clear();
+      this.dirtyElements.clear();
+      return;
+    }
+    if (document.readyState !== 'loading') {
+      for (const tree of this.dirtyTrees) if (tree instanceof Element) this.scanShadowRoots(tree);
+    }
+    if (this.nodesRemoved) {
+      this.nodesRemoved = false;
+      this.inline.prune();
+      this.pruneRoots();
+    }
     for (const styler of this.roots.values()) {
       if (styler.dirty) styler.update(this.generator);
       else styler.attach();
@@ -276,8 +322,19 @@ export class DarkEngine {
     this.detectAndApply();
   }
 
-  private scanShadowRoots(root: Document | ShadowRoot): void {
-    for (const element of root.querySelectorAll('*')) {
+  private pruneRoots(): void {
+    for (const [root, styler] of this.roots) {
+      if (!(root instanceof ShadowRoot) || root.host.isConnected) continue;
+      styler.detach();
+      this.observers.get(root)?.disconnect();
+      this.observers.delete(root);
+      this.roots.delete(root);
+    }
+  }
+
+  private scanShadowRoots(root: Document | ShadowRoot | Element): void {
+    const candidates = root instanceof Element ? [root, ...root.querySelectorAll('*')] : root.querySelectorAll('*');
+    for (const element of candidates) {
       const shadow = chrome.dom.openOrClosedShadowRoot(element as HTMLElement);
       if (shadow && !this.roots.has(shadow)) {
         this.addRoot(shadow);

@@ -1,5 +1,6 @@
 import { CommandName, EngineState, MessageType, SiteMode, StorageKey } from '../shared/enums';
 import type { FetchCssRequest, FetchCssResponse, StatusResponse } from '../shared/messages';
+import { isStylesheetFetchAllowed } from '../shared/network';
 import { DEFAULT_SETTINGS, hostFromUrl, loadSettings, saveSettings, toggleSiteMode } from '../shared/settings';
 
 const MAX_CSS_BYTES = 5 * 1024 * 1024;
@@ -16,26 +17,38 @@ const isFetchCssRequest = (message: unknown): message is FetchCssRequest =>
   (message as FetchCssRequest).type === MessageType.FetchCss &&
   typeof (message as FetchCssRequest).url === 'string';
 
-const fetchStylesheet = async (url: string): Promise<FetchCssResponse> => {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return { ok: false };
+const readCapped = async (response: Response): Promise<string | null> => {
+  const reader = response.body?.getReader();
+  if (!reader) return null;
+  const decoder = new TextDecoder();
+  let total = 0;
+  let text = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    total += value.byteLength;
+    if (total > MAX_CSS_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
   }
-  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return { ok: false };
+};
+
+const fetchStylesheet = async (url: string, frameUrl: string | undefined): Promise<FetchCssResponse> => {
+  if (!isStylesheetFetchAllowed(url, frameUrl)) return { ok: false };
   try {
-    const response = await fetch(parsed, {
+    const response = await fetch(url, {
       credentials: 'omit',
-      cache: 'force-cache',
+      cache: 'no-store',
       referrerPolicy: 'no-referrer',
+      redirect: 'error',
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     const type = response.headers.get('content-type') ?? '';
-    const length = Number(response.headers.get('content-length') ?? 0);
-    if (!response.ok || !/text\/css/i.test(type) || length > MAX_CSS_BYTES) return { ok: false };
-    const text = await response.text();
-    return text.length > MAX_CSS_BYTES ? { ok: false } : { ok: true, text };
+    if (!response.ok || !/text\/css/i.test(type)) return { ok: false };
+    const text = await readCapped(response);
+    return text === null ? { ok: false } : { ok: true, text };
   } catch {
     return { ok: false };
   }
@@ -43,7 +56,7 @@ const fetchStylesheet = async (url: string): Promise<FetchCssResponse> => {
 
 chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id || !sender.tab || !isFetchCssRequest(message)) return false;
-  void fetchStylesheet(message.url).then(sendResponse);
+  void (async () => sendResponse(await fetchStylesheet(message.url, sender.url)))();
   return true;
 });
 

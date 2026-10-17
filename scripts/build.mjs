@@ -3,7 +3,6 @@ import { cp, mkdir, rm } from 'node:fs/promises';
 import { generateIcons } from './icons.mjs';
 
 const outdir = 'dist';
-const watch = process.argv.includes('--watch');
 
 await rm(outdir, { recursive: true, force: true });
 await mkdir(`${outdir}/icons`, { recursive: true });
@@ -19,7 +18,7 @@ await build({
   bundle: true,
   format: 'iife',
   target: 'chrome120',
-  minify: !watch,
+  minify: true,
   legalComments: 'none',
   logLevel: 'info',
 });

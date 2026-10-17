@@ -1,11 +1,6 @@
 import { PageEvent } from '../shared/enums';
 
 (() => {
-  const marker = Symbol.for('dusk.main-world');
-  const globalScope = window as unknown as Record<symbol, boolean>;
-  if (globalScope[marker]) return;
-  globalScope[marker] = true;
-
   let queued = false;
   const notify = (): void => {
     if (queued) return;

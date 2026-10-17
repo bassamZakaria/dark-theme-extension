@@ -1,4 +1,4 @@
-import { CommandName, EngineState, MessageType, SiteMode, StorageKey } from '../shared/enums';
+import { CommandName, EngineState, MessageType, SiteMode, StorageArea, StorageKey } from '../shared/enums';
 import type { StatusResponse } from '../shared/messages';
 import { DEFAULT_SETTINGS, hostFromUrl, loadSettings, normalizeSettings, saveSettings, type Settings } from '../shared/settings';
 
@@ -25,7 +25,7 @@ const shortcutLabel = byId<HTMLSpanElement>('shortcut');
 let settings: Settings = DEFAULT_SETTINGS;
 let host: string | null = null;
 let tabId: number | undefined;
-let pageState = EngineState.Inactive;
+let pageState: EngineState | null = EngineState.Inactive;
 
 const STATUS_TEXT: Record<EngineState, string> = {
   [EngineState.Active]: 'Dark theme is on for this site.',
@@ -33,37 +33,54 @@ const STATUS_TEXT: Record<EngineState, string> = {
   [EngineState.Inactive]: 'Dark theme is off for this site.',
 };
 
-const readPageState = async (): Promise<EngineState> => {
+const RELOAD_NOTICE = 'Reload this page to apply Dusk.';
+
+const readPageState = async (): Promise<EngineState | null> => {
   if (tabId === undefined) return EngineState.Inactive;
   try {
     const status = (await chrome.tabs.sendMessage(tabId, { type: MessageType.GetStatus }, { frameId: 0 })) as StatusResponse | undefined;
-    return status?.state ?? EngineState.Inactive;
+    return status?.state ?? null;
   } catch {
-    return EngineState.Inactive;
+    return null;
   }
 };
 
+const expectedStateAfterToggle = (sites: Settings['sites']): EngineState => {
+  if (!host) return EngineState.Inactive;
+  if (sites[host] === SiteMode.Off) return EngineState.Inactive;
+  return EngineState.Active;
+};
+
 const siteButtonLabel = (): string | null => {
-  if (!host || !settings.enabled) return null;
+  if (!host) return null;
+  if (pageState === null) return 'Reload page';
+  if (!settings.enabled) return null;
   if (pageState === EngineState.Active) return 'Turn off for this site';
   if (pageState === EngineState.StandingBy) return 'Force dark theme anyway';
   if (settings.sites[host] === SiteMode.Off) return 'Turn on for this site';
   return null;
 };
 
+const setStatus = (text: string): void => {
+  if (statusLabel.textContent !== text) statusLabel.textContent = text;
+};
+
 const render = (): void => {
   enabledInput.checked = settings.enabled;
   tuningFieldset.disabled = !settings.enabled;
   for (const field of Object.values(TuningField)) {
-    byId<HTMLInputElement>(field).value = String(settings[field]);
+    const slider = byId<HTMLInputElement>(field);
+    slider.value = String(settings[field]);
+    slider.setAttribute('aria-valuetext', `${settings[field]}%`);
     byId<HTMLOutputElement>(`${field}-value`).value = `${settings[field]}%`;
   }
   if (!host) {
     hostLabel.textContent = 'This page';
-    statusLabel.textContent = 'Chrome doesn’t let extensions change this kind of page.';
+    setStatus('Chrome doesn’t let extensions change this kind of page.');
   } else {
     hostLabel.textContent = host;
-    statusLabel.textContent = settings.enabled ? STATUS_TEXT[pageState] : 'Dusk is turned off everywhere.';
+    if (pageState === null) setStatus(RELOAD_NOTICE);
+    else setStatus(settings.enabled ? STATUS_TEXT[pageState] : 'Dusk is turned off everywhere.');
   }
   const label = siteButtonLabel();
   siteButton.hidden = label === null;
@@ -75,9 +92,19 @@ let saveTimer = 0;
 
 const update = (next: Settings, delay = 0): void => {
   settings = next;
+  pendingSave = true;
   render();
   clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(() => void saveSettings(settings), delay);
+  saveTimer = window.setTimeout(() => void flushSave(), delay);
+};
+
+let pendingSave = false;
+
+const flushSave = async (): Promise<void> => {
+  clearTimeout(saveTimer);
+  if (!pendingSave) return;
+  pendingSave = false;
+  await saveSettings(settings);
 };
 
 const refreshState = async (): Promise<void> => {
@@ -91,10 +118,16 @@ enabledInput.addEventListener('change', () => {
 
 siteButton.addEventListener('click', () => {
   if (!host) return;
+  if (pageState === null) {
+    if (tabId !== undefined) void chrome.tabs.reload(tabId);
+    window.close();
+    return;
+  }
   const sites = { ...settings.sites };
   if (pageState === EngineState.Active) sites[host] = SiteMode.Off;
   else if (pageState === EngineState.StandingBy) sites[host] = SiteMode.Force;
   else delete sites[host];
+  pageState = expectedStateAfterToggle(sites);
   update({ ...settings, sites });
 });
 
@@ -114,10 +147,17 @@ resetButton.addEventListener('click', () => {
   });
 });
 
+const STATE_REFRESH_DELAY_MS = 300;
+
+window.addEventListener('pagehide', () => void flushSave());
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') void flushSave();
+});
+
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== 'local' || !changes[StorageKey.Settings]) return;
-  settings = normalizeSettings(changes[StorageKey.Settings].newValue);
-  window.setTimeout(() => void refreshState(), 150);
+  if (area !== StorageArea.Local || !changes[StorageKey.Settings]) return;
+  if (!pendingSave) settings = normalizeSettings(changes[StorageKey.Settings].newValue);
+  window.setTimeout(() => void refreshState(), STATE_REFRESH_DELAY_MS);
 });
 
 const init = async (): Promise<void> => {
