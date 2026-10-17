@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>CSP fixture</title>
+<meta http-equiv="Content-Security-Policy" content="style-src 'self' 'unsafe-inline'">
+<style>body{background:#fff;color:#111;font:16px system-ui}</style></head>
+<body><div id="host"></div>
+<script>
+  const host = document.getElementById('host');
+  host.attachShadow({ mode: 'open' }).innerHTML = '<link rel="stylesheet" href="http://127.0.0.1:8702/csp-shadow.css"><div class="cx">blocked by CSP</div>';
+</script></body></html>

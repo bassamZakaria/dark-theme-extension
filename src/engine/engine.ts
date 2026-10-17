@@ -54,6 +54,7 @@ export class DarkEngine {
   private startedFetches = 0;
   private fetchQueue: string[] = [];
   private nodesRemoved = false;
+  private loadedShadowLinks = new WeakSet<HTMLLinkElement>();
   private baseSheet = new CSSStyleSheet();
   private fallbackSheet = new CSSStyleSheet();
   private fallbackActive = true;
@@ -202,6 +203,7 @@ export class DarkEngine {
 
   private onSheetLoad(root: Document | ShadowRoot, event: Event): void {
     if (!isSheetNode(event.target as Node)) return;
+    if (event.target instanceof HTMLLinkElement) this.loadedShadowLinks.add(event.target);
     const styler = this.roots.get(root);
     if (styler) styler.dirty = true;
     this.scheduleFlush();
@@ -249,7 +251,10 @@ export class DarkEngine {
 
   private isFetchableSource(sheet: CSSStyleSheet): boolean {
     const owner = sheet.ownerNode;
-    return !sheet.parentStyleSheet && owner instanceof HTMLLinkElement && !this.options.failedLinks.has(owner);
+    if (sheet.parentStyleSheet || !(owner instanceof HTMLLinkElement) || this.options.failedLinks.has(owner)) return false;
+    if (!(owner.getRootNode() instanceof ShadowRoot)) return true;
+    if (this.loadedShadowLinks.has(owner)) return true;
+    return performance.getEntriesByName(owner.href, 'resource').some((entry) => entry.duration > 0);
   }
 
   private loadExternal(sheet: CSSStyleSheet): CSSStyleSheet | null {

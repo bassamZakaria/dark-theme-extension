@@ -186,6 +186,14 @@ check('cross-origin CSS inside a declarative shadow root is dark', dsd < 0.05, `
 const missingRequests = requestLog.filter((entry) => entry === '8702/missing.css').length;
 check('a stylesheet that failed to load is never re-fetched by the extension', missingRequests === 1, `${missingRequests} requests`);
 
+const csp = await context.newPage();
+await csp.goto('http://127.0.0.1:8701/csp.html');
+await csp.waitForLoadState('load');
+await csp.waitForTimeout(600);
+const cspRequests = requestLog.filter((entry) => entry === '8702/csp-shadow.css').length;
+check('a stylesheet blocked by the page CSP inside a shadow root is never fetched', cspRequests === 0, `${cspRequests} requests`);
+await csp.close();
+
 const inlineBefore = parseRgb(await computed(page, '#inline', 'backgroundColor'));
 await setSettings({ brightness: 50 });
 await page.waitForTimeout(400);
