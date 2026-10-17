@@ -1,5 +1,6 @@
 import { EngineState, MessageType, SiteMode, StorageArea, StorageKey } from '../shared/enums';
 import type { FetchCssResponse, StatusResponse } from '../shared/messages';
+import { stripFragment } from '../shared/network';
 import { hostFromUrl, loadSettings, normalizeSettings, type Settings } from '../shared/settings';
 import { DarkEngine } from '../engine/engine';
 
@@ -19,11 +20,8 @@ document.addEventListener(
   'securitypolicyviolation',
   (event) => {
     if (event.disposition !== 'enforce' || !event.effectiveDirective.startsWith('style-src')) return;
-    try {
-      policyBlocked.add(new URL(event.blockedURI).href);
-    } catch {
-      return;
-    }
+    const blocked = stripFragment(event.blockedURI);
+    if (blocked) policyBlocked.add(blocked);
   },
   { capture: true },
 );

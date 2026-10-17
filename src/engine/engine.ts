@@ -8,6 +8,7 @@ import { BLACK, WHITE, mapColor } from './palette';
 import { createCanvasResolver } from './resolver';
 import { RootStyler } from './root-styler';
 import { createFrameScheduler } from './schedule';
+import { stripFragment } from '../shared/network';
 import type { TransformContext } from './transform';
 
 export type EngineOptions = {
@@ -255,18 +256,15 @@ export class DarkEngine {
     return !this.isPolicyBlocked(sheet.href ?? '');
   }
 
-  private isPolicyBlocked(href: string): boolean {
+  private isPolicyBlocked(rawHref: string): boolean {
+    const href = stripFragment(rawHref);
+    if (!href) return true;
     const blocked = this.options.policyBlocked;
-    if (blocked.has(href)) return true;
-    try {
-      return blocked.has(`${new URL(href).origin}/`);
-    } catch {
-      return true;
-    }
+    return blocked.has(href) || blocked.has(`${new URL(href).origin}/`);
   }
 
   private loadExternal(sheet: CSSStyleSheet): CSSStyleSheet | null {
-    const href = sheet.href;
+    const href = stripFragment(sheet.href ?? '');
     if (!href) return null;
     const entry = this.external.get(href);
     if (entry instanceof CSSStyleSheet) return entry;

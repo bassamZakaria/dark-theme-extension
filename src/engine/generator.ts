@@ -34,12 +34,14 @@ export class RuleGenerator {
   ) {}
 
   generateSheetRules(sheet: CSSStyleSheet): string[] {
-    const rules = this.resolveRules(sheet);
+    const own = sheet.disabled ? null : readRules(sheet);
+    const rules = own ?? this.resolveRules(sheet);
     if (!rules) return [];
+    const allowUrls = own !== null;
     const seen = new Set<CSSStyleSheet>([sheet]);
     const out: string[] = [];
     for (const rule of rules) {
-      const generated = this.generateRule(rule, seen, true);
+      const generated = this.generateRule(rule, seen, allowUrls);
       if (generated) out.push(generated);
     }
     return out;

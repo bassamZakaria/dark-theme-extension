@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPrivateHost, isStylesheetFetchAllowed } from '../src/shared/network';
+import { isPrivateHost, isStylesheetFetchAllowed, stripFragment } from '../src/shared/network';
 
 describe('isPrivateHost', () => {
   it('catches IPv4-mapped and NAT64 addresses in normalized URL form', () => {
@@ -44,5 +44,13 @@ describe('isStylesheetFetchAllowed', () => {
     expect(isStylesheetFetchAllowed('https://u:p@cdn.example.com/a.css', 'https://example.com/')).toBe(false);
     expect(isStylesheetFetchAllowed('file:///etc/a.css', 'https://example.com/')).toBe(false);
     expect(isStylesheetFetchAllowed('https://cdn.example.com/a.css', undefined)).toBe(false);
+  });
+});
+
+describe('stripFragment', () => {
+  it('removes fragments so blocked-URL lookups match the reported URL', () => {
+    expect(stripFragment('https://evil.example/x.css#a')).toBe('https://evil.example/x.css');
+    expect(stripFragment('https://cdn.example/a.css?v=1')).toBe('https://cdn.example/a.css?v=1');
+    expect(stripFragment('not a url')).toBeNull();
   });
 });

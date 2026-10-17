@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>CSP fragment fixture</title>
+<meta http-equiv="Content-Security-Policy" content="style-src 'self' 'unsafe-inline'">
+<style>body{background:#fff;color:#111;font:16px system-ui}</style></head>
+<body><div id="dsd"><template shadowrootmode="open"><link rel="stylesheet" href="http://127.0.0.1:8702/csp-fragment.css#x"><div class="c">fragment</div></template></div>
+<script>addEventListener('load', () => setTimeout(() => document.head.appendChild(document.createElement('style')).sheet.insertRule('.later{color:#000}'), 100));</script>
+</body></html>

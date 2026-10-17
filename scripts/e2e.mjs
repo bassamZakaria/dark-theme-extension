@@ -194,6 +194,11 @@ await csp.waitForLoadState('load');
 await csp.waitForTimeout(600);
 const cspRequests = extensionFetches.filter((entry) => entry === '8702/csp-shadow.css').length;
 check('a CSP-blocked shadow-root stylesheet is never fetched, even when an image shares its URL', cspRequests === 0, `${cspRequests} extension requests`);
+await csp.goto('http://127.0.0.1:8701/csp-fragment.html');
+await csp.waitForLoadState('load');
+await csp.waitForTimeout(600);
+const fragmentRequests = extensionFetches.filter((entry) => entry === '8702/csp-fragment.css').length;
+check('a CSP-blocked stylesheet with a #fragment is never fetched', fragmentRequests === 0, `${fragmentRequests} extension requests`);
 await csp.close();
 
 const inlineBefore = parseRgb(await computed(page, '#inline', 'backgroundColor'));

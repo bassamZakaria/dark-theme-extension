@@ -41,6 +41,7 @@ Then open `chrome://extensions`, turn on **Developer mode**, click **Load unpack
   - It sends no cookies or referrer and doesn't follow redirects.
   - It accepts only `text/css`, capped at 5 MB, with no shared cache between sites.
   - It is limited to 4 at a time and 100 per frame.
+  - The recolored copy keeps only colors from that file, never its image or font links. So it can't make your browser request anything new.
   - It never fetches from your local network (localhost, `192.168.x.x`, `*.local`, …) unless the page you're on is itself on your local network. The check works on addresses and names, so a public domain name that secretly points at a local address isn't caught.
 
 ### Permissions

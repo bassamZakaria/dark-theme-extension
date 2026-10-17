@@ -33,6 +33,16 @@ const isPrivateIpv6 = (host: string): boolean => {
   return /^f[cd]/.test(address) || /^fe[89ab]/.test(address);
 };
 
+export const stripFragment = (url: string): string | null => {
+  try {
+    const parsed = new URL(url);
+    parsed.hash = '';
+    return parsed.href;
+  } catch {
+    return null;
+  }
+};
+
 export const isPrivateHost = (hostname: string): boolean => {
   const host = hostname.toLowerCase().replace(/\.$/, '');
   if (!host || host === 'localhost') return true;
