@@ -12,12 +12,12 @@ const resolveHost = (): string | null => {
 };
 
 const host = resolveHost();
-const loadedLinks = new WeakSet<HTMLLinkElement>();
+const failedLinks = new WeakSet<HTMLLinkElement>();
 
 document.addEventListener(
-  'load',
+  'error',
   (event) => {
-    if (event.target instanceof HTMLLinkElement) loadedLinks.add(event.target);
+    if (event.target instanceof HTMLLinkElement) failedLinks.add(event.target);
   },
   { capture: true },
 );
@@ -49,7 +49,7 @@ const apply = (settings: Settings): void => {
     tuning,
     force,
     isTopFrame,
-    loadedLinks,
+    failedLinks,
     fetchCss,
     onStateChange: (next) => {
       state = next;

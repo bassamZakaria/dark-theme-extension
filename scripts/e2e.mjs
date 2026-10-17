@@ -181,6 +181,8 @@ await reg.evaluate(() => {
 await reg.waitForTimeout(400);
 const lateShadow = luminance(await elementPixel(reg, '#late-host', 300, 20));
 check('web component created after load is dark', lateShadow < 0.05, `bg=${lateShadow.toFixed(3)}`);
+const dsd = luminance(await elementPixel(reg, '#dsd', 400, 15));
+check('cross-origin CSS inside a declarative shadow root is dark', dsd < 0.05, `bg=${dsd.toFixed(3)}`);
 const missingRequests = requestLog.filter((entry) => entry === '8702/missing.css').length;
 check('a stylesheet that failed to load is never re-fetched by the extension', missingRequests === 1, `${missingRequests} requests`);
 

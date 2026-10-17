@@ -14,7 +14,7 @@ export type EngineOptions = {
   tuning: Tuning;
   force: boolean;
   isTopFrame: boolean;
-  loadedLinks: WeakSet<HTMLLinkElement>;
+  failedLinks: WeakSet<HTMLLinkElement>;
   fetchCss: (href: string) => Promise<string | null>;
   onStateChange: (state: EngineState) => void;
 };
@@ -182,6 +182,13 @@ export class DarkEngine {
     observer.observe(root, OBSERVER_OPTIONS);
     this.observers.set(root, observer);
     root.addEventListener('load', (event) => this.onSheetLoad(root, event), { capture: true, signal: this.listeners.signal });
+    root.addEventListener(
+      'error',
+      (event) => {
+        if (event.target instanceof HTMLLinkElement) this.options.failedLinks.add(event.target);
+      },
+      { capture: true, signal: this.listeners.signal },
+    );
     if (root !== document) this.dirtyTrees.add(root);
     this.scheduleFlush();
   }
@@ -195,7 +202,6 @@ export class DarkEngine {
 
   private onSheetLoad(root: Document | ShadowRoot, event: Event): void {
     if (!isSheetNode(event.target as Node)) return;
-    if (event.target instanceof HTMLLinkElement) this.options.loadedLinks.add(event.target);
     const styler = this.roots.get(root);
     if (styler) styler.dirty = true;
     this.scheduleFlush();
@@ -241,9 +247,9 @@ export class DarkEngine {
     if (sheetsChanged || this.dirtyTrees.size || this.dirtyElements.size) this.scheduleFlush();
   }
 
-  private isLoadedSource(sheet: CSSStyleSheet): boolean {
+  private isFetchableSource(sheet: CSSStyleSheet): boolean {
     const owner = sheet.ownerNode;
-    return !sheet.parentStyleSheet && owner instanceof HTMLLinkElement && this.options.loadedLinks.has(owner);
+    return !sheet.parentStyleSheet && owner instanceof HTMLLinkElement && !this.options.failedLinks.has(owner);
   }
 
   private loadExternal(sheet: CSSStyleSheet): CSSStyleSheet | null {
@@ -251,7 +257,7 @@ export class DarkEngine {
     if (!href) return null;
     const entry = this.external.get(href);
     if (entry instanceof CSSStyleSheet) return entry;
-    if (entry || !this.isLoadedSource(sheet) || this.startedFetches >= MAX_FETCHES_PER_FRAME) return null;
+    if (entry || !this.isFetchableSource(sheet) || this.startedFetches >= MAX_FETCHES_PER_FRAME) return null;
     this.external.set(href, 'pending');
     this.startedFetches++;
     this.pendingFetches++;

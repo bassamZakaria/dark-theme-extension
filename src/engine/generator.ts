@@ -84,7 +84,7 @@ export class RuleGenerator {
     let body = this.generateRules(rules, seen, false);
     if (!body) return '';
     const layer = (rule as CSSImportRule & { layerName?: string | null }).layerName;
-    if (layer) body = `@layer ${layer}{${body}}`;
+    if (layer !== null && layer !== undefined) body = layer ? `@layer ${layer}{${body}}` : `@layer{${body}}`;
     return `@media ${rule.media.mediaText || 'all'}{${body}}`;
   }
 

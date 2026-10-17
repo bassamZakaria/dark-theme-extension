@@ -2,6 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { isPrivateHost, isStylesheetFetchAllowed } from '../src/shared/network';
 
 describe('isPrivateHost', () => {
+  it('catches IPv4-mapped and NAT64 addresses in normalized URL form', () => {
+    expect(isStylesheetFetchAllowed('http://[::ffff:127.0.0.1]/a.css', 'http://example.com/')).toBe(false);
+    expect(isStylesheetFetchAllowed('http://[::ffff:192.168.0.1]/a.css', 'http://example.com/')).toBe(false);
+    expect(isStylesheetFetchAllowed('http://[64:ff9b::10.0.0.1]/a.css', 'http://example.com/')).toBe(false);
+    expect(isStylesheetFetchAllowed('http://[::ffff:8.8.8.8]/a.css', 'http://example.com/')).toBe(true);
+  });
+
   it.each(['localhost', 'app.localhost', '127.0.0.1', '10.1.2.3', '172.20.0.1', '192.168.1.10', '169.254.169.254', '100.64.0.1', '0.0.0.0', '[::1]', '[fd00::1]', '[fe80::1]', '[::ffff:192.168.0.1]', 'router', 'nas.local', 'wiki.corp', 'printer.lan'])(
     '%s is private',
     (host) => expect(isPrivateHost(host)).toBe(true),

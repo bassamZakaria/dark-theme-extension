@@ -22,8 +22,14 @@ const isPrivateIpv6 = (host: string): boolean => {
   const address = host.replace(/^\[|\]$/g, '').toLowerCase();
   if (!address.includes(':')) return false;
   if (address === '::1' || address === '::') return true;
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(address);
+  const mapped = /^(?:::ffff:|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/.exec(address);
   if (mapped) return isPrivateIpv4(mapped[1] ?? '');
+  const mappedHex = /^(?:::ffff:|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(address);
+  if (mappedHex) {
+    const high = Number.parseInt(mappedHex[1] ?? '0', 16);
+    const low = Number.parseInt(mappedHex[2] ?? '0', 16);
+    return isPrivateIpv4(`${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`);
+  }
   return /^f[cd]/.test(address) || /^fe[89ab]/.test(address);
 };
 

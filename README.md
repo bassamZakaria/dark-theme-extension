@@ -37,11 +37,11 @@ Then open `chrome://extensions`, turn on **Developer mode**, click **Load unpack
 - No analytics, no accounts, no remote code, and no network requests of its own.
 - Settings live only in this browser (`chrome.storage.local`).
 - **One kind of request:** when a page uses a stylesheet from another domain (a CDN, for example), Chrome won't let the extension read its rules directly. Dusk then downloads that same stylesheet file again in the background so it can recolor it. That download is guarded so a page can't use it to snoop:
-  - It only happens for `<link>` stylesheets the page itself successfully loaded. Stylesheets pulled in through cross-domain `@import` are skipped.
+  - It only happens for `<link>` stylesheets, and skips any the page failed to load. Stylesheets pulled in through cross-domain `@import` are skipped.
   - It sends no cookies or referrer and doesn't follow redirects.
   - It accepts only `text/css`, capped at 5 MB, with no shared cache between sites.
   - It is limited to 4 at a time and 100 per frame.
-  - It never fetches from your local network (localhost, `192.168.x.x`, `*.local`, …) unless the page you're on is itself on your local network.
+  - It never fetches from your local network (localhost, `192.168.x.x`, `*.local`, …) unless the page you're on is itself on your local network. The check works on addresses and names, so a public domain name that secretly points at a local address isn't caught.
 
 ### Permissions
 
